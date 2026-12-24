@@ -138,4 +138,37 @@ class AnnualRecordController extends Controller
 
         return back()->with('status', 'Đã xoá bản ghi.');
     }
+
+    public function destroyByYear(Request $request)
+    {
+        abort_unless($request->user()?->isAdmin(), 403);
+
+        $validated = $request->validate([
+            'nam' => ['required', 'integer', 'min:2000', 'max:2100'],
+        ]);
+
+        $nam = (int) $validated['nam'];
+        $records = AnnualRecord::where('nam', $nam)->get();
+
+        if ($records->isEmpty()) {
+            return redirect()
+                ->route('admin.annual-records.index')
+                ->with('status', "Không có dữ liệu thi đua nào của năm {$nam}.");
+        }
+
+        $fileFields = ['file_xep_loai', 'file_sang_kien', 'file_thi_dua_co_so', 'file_ldtt', 'file_cstd', 'file_bk_ubnd', 'file_bk_ttcp', 'file_dinh_kem'];
+        foreach ($records as $record) {
+            foreach ($fileFields as $field) {
+                if ($record->$field && \Illuminate\Support\Facades\Storage::disk('public')->exists($record->$field)) {
+                    \Illuminate\Support\Facades\Storage::disk('public')->delete($record->$field);
+                }
+            }
+        }
+
+        $count = AnnualRecord::where('nam', $nam)->delete();
+
+        return redirect()
+            ->route('admin.annual-records.index')
+            ->with('status', "Đã xoá toàn bộ {$count} bản ghi thi đua của năm {$nam}.");
+    }
 }

@@ -4,7 +4,12 @@
         <a href="{{ route('admin.annual-records.tracking') }}" class="btn btn-outline-primary mb-2">
             <i class="fas fa-medal text-warning mr-1"></i> Theo dõi đề xuất khen thưởng
         </a>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            @if ($cacNam->isNotEmpty())
+                <button type="button" class="btn btn-outline-danger mb-2" data-toggle="modal" data-target="#deleteByYearModal">
+                    <i class="fas fa-trash-alt mr-1"></i> Xoá theo năm
+                </button>
+            @endif
             <button type="button" class="btn btn-outline-secondary mb-2" data-toggle="collapse" data-target="#importExcelCard" aria-expanded="false">
                 <i class="fas fa-file-excel text-success mr-1"></i> Import Excel
             </button>
@@ -330,6 +335,52 @@
             </div>
         </div>
     </div>
+
+    {{-- Modal Xoá dữ liệu theo năm --}}
+    @if ($cacNam->isNotEmpty())
+        <div class="modal fade" id="deleteByYearModal" tabindex="-1" role="dialog" aria-labelledby="deleteByYearModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content border-0 shadow">
+                    <div class="modal-header bg-danger text-white">
+                        <h5 class="modal-title font-weight-bold" id="deleteByYearModalLabel">
+                            <i class="fas fa-exclamation-triangle mr-1"></i> Xoá toàn bộ dữ liệu theo năm
+                        </h5>
+                        <button type="button" class="close text-white" data-dismiss="modal" aria-label="Đóng">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                    <form action="{{ route('admin.annual-records.destroy-by-year') }}" method="POST"
+                          onsubmit="var y = this.querySelector('select[name=nam]').value; return y && confirm('Bạn có CHẮC CHẮN muốn xoá toàn bộ dữ liệu thi đua và tệp đính kèm của năm ' + y + ' cho tất cả nhân viên? Thao tác này không thể hoàn tác!');">
+                        @csrf
+                        @method('DELETE')
+                        <div class="modal-body">
+                            <div class="alert alert-warning small mb-3">
+                                <i class="fas fa-info-circle mr-1"></i>
+                                Thao tác này sẽ <strong>xoá toàn bộ bản ghi thi đua và tệp quyết định đính kèm</strong> của tất cả nhân viên thuộc năm được chọn (không ảnh hưởng đến danh sách nhân viên và các năm khác).
+                            </div>
+                            <div class="form-group mb-0">
+                                <label for="deleteYearSelect" class="font-weight-bold">Chọn năm cần xoá:</label>
+                                <select name="nam" id="deleteYearSelect" class="form-control" required>
+                                    <option value="">-- Chọn năm --</option>
+                                    @foreach ($cacNam as $namTuyChon)
+                                        <option value="{{ $namTuyChon }}" @selected(request('nam') == $namTuyChon)>
+                                            Năm {{ $namTuyChon }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+                        <div class="modal-footer bg-light">
+                            <button type="button" class="btn btn-outline-secondary" data-dismiss="modal">Huỷ</button>
+                            <button type="submit" class="btn btn-danger font-weight-bold">
+                                <i class="fas fa-trash-alt mr-1"></i> Xác nhận xoá cả năm
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
 
     <script>
         document.getElementById('importThiDua')?.addEventListener('change', function (e) {

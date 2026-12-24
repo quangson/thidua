@@ -179,47 +179,71 @@ class EmulationEvaluator
 
         $records = $employee->annualRecords()->orderBy('nam')->get();
 
-        // Tìm năm nhận Bằng khen UBND thành phố gần nhất trước năm xét ($namBk < $namXet) và trong vòng 5 năm
-        $bkRecord = $records->filter(function ($r) use ($namXet) {
+        // Tìm tất cả các năm nhận Bằng khen UBND thành phố trước năm xét ($namBk < $namXet)
+        // và trong vòng 5 năm ($namXet - $namBk <= 5).
+        // Nếu nhân viên từng nhận nhiều BK UBND (ví dụ năm 2021 và năm 2023), phải xét tất cả
+        // các mốc hợp lệ (chưa nhận BK Chính phủ sau mốc đó) để không làm mất tiến độ tích luỹ
+        // CSTĐ từ mốc BK UBND trước đó.
+        $bkRecords = $records->filter(function ($r) use ($namXet) {
             return $r->nam < $namXet
                 && ($r->bang_khen_bo_nganh_tinh || $r->de_xuat_bang_khen)
                 && ($namXet - $r->nam <= 5);
-        })->last();
+        });
 
-        if (! $bkRecord) {
+        if ($bkRecords->isEmpty()) {
             return null;
         }
 
-        $namBk = (int) $bkRecord->nam;
+        $bestStatus = null;
 
-        // Đã nhận Bằng khen Chính phủ sau $namBk và <= $namXet chưa?
-        $daNhanBkcp = $records->contains(function ($r) use ($namBk, $namXet) {
-            return $r->nam > $namBk && $r->nam <= $namXet && $r->bang_khen_chinh_phu;
-        });
+        foreach ($bkRecords as $bkRecord) {
+            $namBk = (int) $bkRecord->nam;
 
-        if ($daNhanBkcp) {
-            return null;
+            // Đã nhận Bằng khen Chính phủ sau $namBk và <= $namXet chưa?
+            $daNhanBkcp = $records->contains(function ($r) use ($namBk, $namXet) {
+                return $r->nam > $namBk && $r->nam <= $namXet && $r->bang_khen_chinh_phu;
+            });
+
+            if ($daNhanBkcp) {
+                continue;
+            }
+
+            // Tính đến năm xét ($namXet), lấy tất cả các năm thực tế đã đạt CSTĐ sau $namBk
+            $cstdRecords = $records->filter(function ($r) use ($namBk, $namXet) {
+                return $r->nam > $namBk && $r->nam <= $namXet && $r->chien_si_thi_dua;
+            });
+
+            $cacNamCstd = $cstdRecords->pluck('nam')->values()->all();
+            $soNamCstd = count($cacNamCstd);
+
+            $duDieuKien = ($soNamCstd >= 3);
+            $sapDuDieuKien = (! $duDieuKien && $soNamCstd === 2);
+
+            $candidate = [
+                'bk_ubnd_nam' => $namBk,
+                'so_nam_sau_bk' => $namXet - $namBk,
+                'cac_nam_cstd' => $cacNamCstd,
+                'so_nam_cstd' => $soNamCstd,
+                'du_dieu_kien' => $duDieuKien,
+                'sap_du_dieu_kien' => $sapDuDieuKien,
+            ];
+
+            if ($bestStatus === null) {
+                $bestStatus = $candidate;
+                continue;
+            }
+
+            $candidateRank = $candidate['du_dieu_kien'] ? 2 : ($candidate['sap_du_dieu_kien'] ? 1 : 0);
+            $bestRank = $bestStatus['du_dieu_kien'] ? 2 : ($bestStatus['sap_du_dieu_kien'] ? 1 : 0);
+
+            if ($candidateRank > $bestRank
+                || ($candidateRank === $bestRank && $candidate['so_nam_cstd'] > $bestStatus['so_nam_cstd'])
+                || ($candidateRank === 0 && $bestRank === 0 && $candidate['so_nam_cstd'] === $bestStatus['so_nam_cstd'] && $candidate['bk_ubnd_nam'] > $bestStatus['bk_ubnd_nam'])) {
+                $bestStatus = $candidate;
+            }
         }
 
-        // Tính đến năm xét ($namXet), lấy tất cả các năm thực tế đã đạt CSTĐ sau $namBk
-        $cstdRecords = $records->filter(function ($r) use ($namBk, $namXet) {
-            return $r->nam > $namBk && $r->nam <= $namXet && $r->chien_si_thi_dua;
-        });
-
-        $cacNamCstd = $cstdRecords->pluck('nam')->values()->all();
-        $soNamCstd = count($cacNamCstd);
-
-        $duDieuKien = ($soNamCstd >= 3);
-        $sapDuDieuKien = (! $duDieuKien && $soNamCstd === 2);
-
-        return [
-            'bk_ubnd_nam' => $namBk,
-            'so_nam_sau_bk' => $namXet - $namBk,
-            'cac_nam_cstd' => $cacNamCstd,
-            'so_nam_cstd' => $soNamCstd,
-            'du_dieu_kien' => $duDieuKien,
-            'sap_du_dieu_kien' => $sapDuDieuKien,
-        ];
+        return $bestStatus;
     }
 
     /**
@@ -260,7 +284,7 @@ class EmulationEvaluator
             $status = $this->getTtcpStatus($employee, (int) $record->nam);
             if ($status && ! empty($status['cac_nam_cstd'])) {
                 $strCstd = implode(', ', $status['cac_nam_cstd']);
-                return "Đã đủ điều kiện đề xuất Bằng khen Thủ tướng Chính phủ năm {$record->nam} (sau Bằng khen UBND năm {$status['bk_ubnd_nam']}, đã có 3 năm CSTĐ: {$strCstd}).";
+                return "Đã đủ điều kiện đề xuất Bằng khen Thủ tướng Chính phủ năm {$record->nam} (sau Bằng khen UBND năm {$status['bk_ubnd_nam']}, đã có {$status['so_nam_cstd']} năm CSTĐ: {$strCstd}).";
             }
 
             return "Đã đủ điều kiện đề xuất Bằng khen Thủ tướng Chính phủ năm {$record->nam}.";

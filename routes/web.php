@@ -79,6 +79,9 @@ Route::middleware('auth')->group(function () {
             Route::get('annual-records-tracking', [AnnualRecordTrackingController::class, 'index'])
                 ->name('annual-records.tracking');
 
+            Route::delete('annual-records-by-year', [AdminAnnualRecordController::class, 'destroyByYear'])
+                ->name('annual-records.destroy-by-year');
+
             Route::resource('annual-records', AdminAnnualRecordController::class)->except(['show']);
 
             // ---- Import file theo dõi thi đua (bảng ngang nhiều năm) ----
